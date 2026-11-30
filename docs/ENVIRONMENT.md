@@ -37,9 +37,8 @@ Only `make test` is verified there (see `docs/WORKLOG.md`).
 ## Reproduce the local checks (no FPGA tools)
 
 ```bash
-git clone https://github.com/Xilinx/HLS_arbitrary_Precision_Types third_party/HLS_arbitrary_Precision_Types
-export AP_INT_INC=$PWD/third_party/HLS_arbitrary_Precision_Types/include
-make test
+make test      # fetches the ap_int headers at the tested commit (scripts/fetch_ap_int.sh, which also applies a two-line
+               # fix: upstream's `class complex;` forward declaration is ambiguous with std::complex in current libc++)
 ```
 
 `make test` runs: the on-card traceback walker against the host walker and the CPU DP

@@ -163,13 +163,13 @@ csim at 512 PE: 22 cases, 0 failures; csim at 3,968 PE with seam relay: 23 cases
 
 * **A harness bug, found by reading counts.** The first version marked "model not run" with −9, which is also a legal score. Five of 230 random cases (score −9) silently skipped their path checks. The count of one check (`dirs_path`, 225 where 230 were expected) exposed it. The marker is now −10¹² and the full run was repeated. (Lesson for the interview: reconcile every check count against the number of cases.)
 * The testbench label `K6 n=NMIN g=0` is stale: the shipped variant uses `g = 640` there, as [`ARCHITECTURE.md`](ARCHITECTURE.md) §5 found from the code.
-* `linear/src/nw.h` and `nw_ref.c` still describe the earlier bit-parallel (Myers) design and declare `nw_lev_ref` / `nw_myers_skewed`, which are **not in this repository**. They are unused by S1t. Harmless but misleading; not edited here.
+* `linear/src/nw.h` and `nw_ref.c` still describe the earlier bit-parallel (Myers) design and declare `nw_lev_ref` / `nw_myers_skewed`, which are **not in this repository**. They are unused by S1t. (Fixed on 2026-12-01: `nw.h` now declares only the scoring constants and `nw_align_ref`, and its comment describes the current design.)
 * `nw_wave_lut.h` says "98 reachable entries"; the verified number is 18 (§7).
 
 ## 11. How to run
 
 ```bash
-git clone https://github.com/Xilinx/HLS_arbitrary_Precision_Types third_party/HLS_arbitrary_Precision_Types
+make ap_int        # fetches the ap_int headers at the tested commit and applies a two-line fix (scripts/fetch_ap_int.sh)
 export AP_INT_INC=$PWD/third_party/HLS_arbitrary_Precision_Types/include
 python3 -m venv .venv && .venv/bin/pip install biopython numpy
 PY=.venv/bin/python3 linear/verify/verify_all.sh          # ≈ 21 min

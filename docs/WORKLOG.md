@@ -184,3 +184,23 @@ No cycle-accurate simulation of the 3,968-PE kernel; no re-run on the card.
 
 ### Not done
 * HBM bandwidth is the datasheet value; no bandwidth measurement on the card. No CI workflow (the laptop checks were only run on macOS).
+
+## 2026-12-01 — Scorecard work: spread, power, real genomes, CPU baseline, reproducibility
+
+### What was done
+1. Host (`linear/host/nw_gate_host.cpp`): `--expect-score` (reference from an independent laptop run), `--q-fasta/--r-fasta` (real inputs), `--power-secs` (XRT electrical sensors during a scoring loop).
+2. Card, same S1t bitstream, six independent 182,528 × 181,019 jobs: 803.56 ± 0.37 GCUPS kernel-only (range 803.10–804.15); a fifth spread job was rejected by the gate (6 jobs per hour).
+3. Power: 38.4 W while scoring (idle about 27 W) → 20.9 GCUPS/W; the reported watts equal the 12 V + 3.3 V PCIe rail V×I in all 183 samples.
+4. Real genomes (T4 × RB69, NCBI): score 141,166 = laptop C golden = Biopython; 793.4 GCUPS kernel-only; 1,357 fills against 1,320 for a path that crosses each (band, tile) block once (cause not examined).
+5. CPU baseline (parasail, shared 48-core allocation): 0.94 GCUPS single thread on the 181 kbp pair, 18.6 GCUPS aggregate at 48 threads; the striped variants of the pip wheel differ from the golden model on 2 of 40 pairs, the scan variants do not.
+6. Published numbers (SWIFOLD, CUDAlign 4.0) read from the sources and listed apart in `docs/BASELINES.md`; HyMATCH excluded (pattern matching, not alignment).
+7. Repo: `make test` works from a clean clone (the stock ap_int headers do not compile with Apple clang 17; `scripts/fetch_ap_int.sh` pins the commit and applies a two-line fix); `nw.h` cleaned; reading guide for the kernel; docs map; reproduction guide; overview figure; release asset target.
+
+### Findings
+* The README's old quick-start (`git clone` the ap_int headers, then `make test`) did not work on current macOS: found by cleaning the clone, fixed.
+* GitHub Actions could not run (account billing lock), so no CI; the workflow was removed rather than left permanently red.
+
+### Not done
+* No measured GPU baseline (cluster GPUs are NVIDIA A16; a megabase aligner was not built).
+* Spread is one card in one afternoon. Power is board input power, not wall power. CPU numbers are from a shared node.
+* The kernel source was left untouched (its md5 ties it to the bitstream); `linear/src/README.md` explains the dead variants instead.

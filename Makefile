@@ -26,20 +26,35 @@ BENCH_ARGS ?= --check-bands 2 --check-n 20000 --perf-bands 46 --perf-n 181019 --
 PBLOCK   := $(if $(filter 3968,$(PE)),$(CURDIR)/linear/cfg/pblock_3968c.tcl,)
 XCLBIN   ?= $(BUILD)/hw/$(KERNEL).xclbin
 
-.PHONY: help test verify sw_emu hw_emu hw host run bench clean
+# Open-source ap_int headers for the laptop checks; `make ap_int` fetches the tested commit and applies a two-line fix.
+AP_INT_INC ?= $(CURDIR)/third_party/HLS_arbitrary_Precision_Types/include
+export AP_INT_INC
+
+.PHONY: help ap_int fetch-xclbin test verify sw_emu hw_emu hw host run bench clean
 help:
-	@echo "targets: test | verify | sw_emu | hw_emu | hw | host | run | bench | clean"
+	@echo "targets: ap_int | fetch-xclbin | test | verify | sw_emu | hw_emu | hw | host | run | bench | clean"
 	@echo "vars: PE=$(PE) TILE_PE=$(TILE_PE) (tiles=$(TILES)) FREQ=$(FREQ) PLATFORM=$(PLATFORM)"
-	@echo "      AP_INT_INC=<.../HLS_arbitrary_Precision_Types/include> is required by 'test'"
+	@echo "      AP_INT_INC=$(AP_INT_INC)  (fetched by: make ap_int)"
 	@echo "emulation needs a small array, e.g.  make sw_emu PE=512"
 
 # ---- local, no Vitis: clang csim of the on-card walker ----
-test:
-	@test -n "$(AP_INT_INC)" || { echo "set AP_INT_INC (see docs/ENVIRONMENT.md)"; exit 2; }
-	AP_INT_INC=$(AP_INT_INC) bash linear/scripts/walk_local.sh 512
+# The S1t bitstream measured in docs/RESULTS.md, as a release asset (md5 below; 49,419,288 bytes).
+# Then:  make bench XCLBIN=build/release/nw_tile_u50_hw.xclbin   (needs XRT and a U50)
+RELEASE_URL ?= https://github.com/logicthread/needleman-wunsch-u50-dna-wavefront-systolic/releases/download/v1.0-s1t
+XCLBIN_MD5  := 30c0725b8999912b4f81b019325845a8
+fetch-xclbin:
+	@mkdir -p build/release
+	curl -fL $(RELEASE_URL)/nw_tile_u50_hw.xclbin -o build/release/nw_tile_u50_hw.xclbin
+	@python3 -c "import hashlib,sys; h=hashlib.md5(open('build/release/nw_tile_u50_hw.xclbin','rb').read()).hexdigest(); print('md5',h); sys.exit(0 if h=='$(XCLBIN_MD5)' else 'md5 MISMATCH')"
 
-# ---- full laptop verification (docs/VERIFICATION.md): needs AP_INT_INC and PY=<python with biopython>; ~21 min (QUICK=1: ~2 min)
-verify:
+ap_int:
+	@test -f "$(AP_INT_INC)/ap_int.h" || bash scripts/fetch_ap_int.sh
+
+test: ap_int
+	bash linear/scripts/walk_local.sh 512
+
+# ---- full laptop verification (docs/VERIFICATION.md): needs PY=<python with biopython> (AP_INT_INC is fetched by `make ap_int`); ~21 min (QUICK=1: ~2 min)
+verify: ap_int
 	linear/verify/verify_all.sh
 
 # ---- Vitis flows (run `source scripts/env.sh` first) ----
