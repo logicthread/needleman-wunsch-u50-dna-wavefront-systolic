@@ -44,7 +44,7 @@ RELEASE_URL ?= https://github.com/logicthread/needleman-wunsch-u50-dna-wavefront
 XCLBIN_MD5  := 30c0725b8999912b4f81b019325845a8
 fetch-xclbin:
 	@mkdir -p build/release
-	curl -fL $(RELEASE_URL)/nw_tile_u50_hw.xclbin -o build/release/nw_tile_u50_hw.xclbin
+	curl -fL --progress-bar $(RELEASE_URL)/nw_tile_u50_hw.xclbin -o build/release/nw_tile_u50_hw.xclbin
 	@python3 -c "import hashlib,sys; h=hashlib.md5(open('build/release/nw_tile_u50_hw.xclbin','rb').read()).hexdigest(); print('md5',h); sys.exit(0 if h=='$(XCLBIN_MD5)' else 'md5 MISMATCH')"
 
 ap_int:
