@@ -1,0 +1,51 @@
+==========================================
+SLURM_JOB_ID = 145413
+SLURM_NODELIST = cluster-node
+SLURM_JOB_GPUS = 
+==========================================
+node cluster-node 2026-11-30T22:51:09Z
+CPU(s):              96
+Thread(s) per core:  2
+Socket(s):           4
+Model name:          Intel(R) Xeon(R) Gold 6226 CPU @ 2.70GHz
+CPU MHz:             2700.000
+CPU max MHz:         3700.0000
+CPU min MHz:         1200.0000
+L3 cache:            19712K
+ 04:21:09 up 214 days,  9:24,  2 users,  load average: 26.40, 26.26, 27.17
+check variant nw_striped_32  2 of 40 pairs differ from golden
+check variant nw_scan_32     0 of 40 pairs differ from golden
+check variant nw_diag_32     39 of 40 pairs differ from golden
+check variant nw_striped_64  2 of 40 pairs differ from golden
+check variant nw_scan_64     0 of 40 pairs differ from golden
+check (variant in use, nw_scan_32): 0 of 40 pairs differ
+== one FPGA-sized pair, one thread (expect score 81778)
+pair m=182528 n=181019 seed=12346 score=81778 time=35.122 s  0.941 GCUPS (1 thread, score only)
+== exact 200k x 200k, one thread (expect score 89875)
+pair m=200000 n=200000 seed=12346 score=89875 time=41.962 s  0.953 GCUPS (1 thread, score only)
+== aggregate throughput over independent 60k x 60k pairs, nproc=48
+scale threads=1 iter=0 m=60000 n=60000 wall=2.219 s  aggregate 1.622 GCUPS  (1.623 GCUPS per thread)
+scale threads=1 iter=1 m=60000 n=60000 wall=2.107 s  aggregate 1.708 GCUPS  (1.709 GCUPS per thread)
+scale threads=1 iter=2 m=60000 n=60000 wall=2.148 s  aggregate 1.676 GCUPS  (1.677 GCUPS per thread)
+scale threads=2 iter=0 m=60000 n=60000 wall=2.180 s  aggregate 3.303 GCUPS  (1.652 GCUPS per thread)
+scale threads=2 iter=1 m=60000 n=60000 wall=2.102 s  aggregate 3.425 GCUPS  (1.713 GCUPS per thread)
+scale threads=2 iter=2 m=60000 n=60000 wall=2.082 s  aggregate 3.459 GCUPS  (1.730 GCUPS per thread)
+scale threads=4 iter=0 m=60000 n=60000 wall=2.264 s  aggregate 6.362 GCUPS  (1.591 GCUPS per thread)
+scale threads=4 iter=1 m=60000 n=60000 wall=2.120 s  aggregate 6.791 GCUPS  (1.699 GCUPS per thread)
+scale threads=4 iter=2 m=60000 n=60000 wall=2.197 s  aggregate 6.555 GCUPS  (1.640 GCUPS per thread)
+scale threads=8 iter=0 m=60000 n=60000 wall=2.419 s  aggregate 11.908 GCUPS  (1.489 GCUPS per thread)
+scale threads=8 iter=1 m=60000 n=60000 wall=2.208 s  aggregate 13.046 GCUPS  (1.632 GCUPS per thread)
+scale threads=8 iter=2 m=60000 n=60000 wall=2.267 s  aggregate 12.702 GCUPS  (1.588 GCUPS per thread)
+scale threads=16 iter=0 m=60000 n=60000 wall=3.813 s  aggregate 15.107 GCUPS  (0.945 GCUPS per thread)
+scale threads=16 iter=1 m=60000 n=60000 wall=3.666 s  aggregate 15.712 GCUPS  (0.982 GCUPS per thread)
+scale threads=16 iter=2 m=60000 n=60000 wall=3.703 s  aggregate 15.556 GCUPS  (0.973 GCUPS per thread)
+scale threads=32 iter=0 m=60000 n=60000 wall=7.153 s  aggregate 16.104 GCUPS  (0.503 GCUPS per thread)
+scale threads=32 iter=1 m=60000 n=60000 wall=7.273 s  aggregate 15.839 GCUPS  (0.495 GCUPS per thread)
+scale threads=32 iter=2 m=60000 n=60000 wall=8.699 s  aggregate 13.243 GCUPS  (0.414 GCUPS per thread)
+scale threads=48 iter=0 m=60000 n=60000 wall=9.805 s  aggregate 17.623 GCUPS  (0.367 GCUPS per thread)
+scale threads=48 iter=1 m=60000 n=60000 wall=8.793 s  aggregate 19.651 GCUPS  (0.410 GCUPS per thread)
+scale threads=48 iter=2 m=60000 n=60000 wall=9.367 s  aggregate 18.448 GCUPS  (0.385 GCUPS per thread)
+scale threads=48 iter=0 m=60000 n=60000 wall=9.847 s  aggregate 17.548 GCUPS  (0.366 GCUPS per thread)
+scale threads=48 iter=1 m=60000 n=60000 wall=9.234 s  aggregate 18.713 GCUPS  (0.390 GCUPS per thread)
+scale threads=48 iter=2 m=60000 n=60000 wall=8.950 s  aggregate 19.306 GCUPS  (0.402 GCUPS per thread)
+done
