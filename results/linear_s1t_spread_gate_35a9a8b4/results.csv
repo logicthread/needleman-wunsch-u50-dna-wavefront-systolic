@@ -1,0 +1,3 @@
+phase,m,n,cells,gold,kernel_score,score_ok,path_ok,t_min_ms,t_med_ms,reps,gcups_min,gcups_med,cpu_ref_ms,traceback_ms,e2e_ms,gcups_e2e
+check,7936,20000,158720000,-9960,-9960,1,1,0.4087,0.4087,1,388.34,388.34,589,1.29,2.11,75.36
+perf,182528,181019,33041036032,81778,81778,1,1,41.1301,41.1720,10,803.33,802.51,0,13.85,60.22,548.67

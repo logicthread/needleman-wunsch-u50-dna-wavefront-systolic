@@ -1,0 +1,3 @@
+NC_000866.4.fa position 56143: M -> A
+NC_000866.4.fa position 70346: S -> A
+NC_000866.4.fa position 135175: R -> A

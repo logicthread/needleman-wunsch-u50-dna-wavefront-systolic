@@ -34,6 +34,7 @@
  * score -- not the path -- is the sound test (same rule as the HLS testbench).
  */
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cinttypes>
 #include <cstdint>
@@ -181,11 +182,58 @@ static bool g_hung = false;
 static uint32_t rs;
 static uint32_t rnd() { rs ^= rs << 13; rs ^= rs >> 17; rs ^= rs << 5; return rs; }
 
+/* --expect-score S: perf-phase reference given on the command line, computed independently
+ * on a laptop (linear/verify/gold_200k.py); skips the in-job CPU DP (~140 s at 200 kbp). */
+static bool g_have_expect = false;
+static int64_t g_expect = 0;
+/* --q-fasta F --r-fasta F: perf-phase inputs from files (gate --input puts them in ./inputs/).
+ * First record only; A, C, G, T (either case) to 0..3; any other letter is an error. */
+static std::vector<uint8_t> g_qfa, g_rfa;
+static bool load_fasta(const char *path, std::vector<uint8_t> &out) {
+    FILE *f = fopen(path, "r");
+    if (!f) { fprintf(stderr, "cannot open %s\n", path); return false; }
+    out.clear(); static char line[1 << 16]; bool hdr = false;
+    while (fgets(line, sizeof line, f)) {
+        if (line[0] == '>') { if (hdr) break; hdr = true; continue; }
+        for (const char *p = line; *p; ++p) {
+            int c = (unsigned char)*p;
+            if (c == '\n' || c == '\r' || c == ' ') continue;
+            if (c >= 'a' && c <= 'z') c -= 32;
+            switch (c) {
+            case 'A': out.push_back(0); break;
+            case 'C': out.push_back(1); break;
+            case 'G': out.push_back(2); break;
+            case 'T': out.push_back(3); break;
+            default: fprintf(stderr, "%s: unsupported base '%c' at position %zu\n", path, c, out.size());
+                     fclose(f); return false;
+            }
+        }
+    }
+    fclose(f);
+    return !out.empty();
+}
+/* --power-secs N: after the timed repetitions, relaunch scoring N seconds while a thread polls the
+ * card's electrical sensors through XRT (xrt::info::device::electrical, JSON). Raw samples go to
+ * power_samples.txt so the numbers can be re-derived offline. */
+static int g_power_secs = 0;
+static bool parse_watts(const std::string &s, double &w) {
+    const char *key = "\"power_consumption_watts\"";
+    size_t p = s.find(key);
+    if (p == std::string::npos) return false;
+    p = s.find(':', p);
+    if (p == std::string::npos) return false;
+    ++p;
+    while (p < s.size() && (s[p] == ' ' || s[p] == '"')) ++p;
+    char *e = nullptr; w = strtod(s.c_str() + p, &e);
+    return e != s.c_str() + p;
+}
+
 struct PhaseResult {
     std::string name; int64_t m = 0, n = 0, gold = 0, score = 0, path_score = 0, nops = 0;
     bool score_ok = false, path_ok = false; double tmin = 0, tmed = 0, cpu_ms = 0;
     int reps = 0; double tb_ms = 0; std::string note;
     double tbrun_ms = 0, rb_ms = 0; int64_t fills = 0;   /* on-card traceback */
+    double pw_idle = 0, pw_busy = 0, pw_peak = 0, pw_gcups = 0; int pw_samples = 0;   /* --power-secs */
 };
 
 static PhaseResult run_phase(xrt::device &dev, xrt::kernel &k, const char *name,
@@ -206,12 +254,20 @@ static PhaseResult run_phase(xrt::device &dev, xrt::kernel &k, const char *name,
 
     rs = seed ? seed : 1u;
     std::vector<uint8_t> q((size_t)m), r((size_t)n);
-    for (auto &x : q) x = (uint8_t)(rnd() & 3);
-    for (auto &x : r) x = (uint8_t)(rnd() & 3);
-    double t0 = now_ms();
-    R.gold = (int64_t)nw_align_ref(q.data(), (int32_t)m, r.data(), (int32_t)n);
-    R.cpu_ms = now_ms() - t0;
-    printf("[%s] CPU reference score %" PRId64 " (%.0f ms)\n", name, R.gold, R.cpu_ms);
+    if (R.name == "perf" && !g_qfa.empty()) { q = g_qfa; r = g_rfa; }
+    else {
+        for (auto &x : q) x = (uint8_t)(rnd() & 3);
+        for (auto &x : r) x = (uint8_t)(rnd() & 3);
+    }
+    if (R.name == "perf" && g_have_expect) {
+        R.gold = g_expect; R.cpu_ms = 0;
+        printf("[%s] reference score %" PRId64 " (given by --expect-score, computed independently)\n", name, R.gold);
+    } else {
+        double t0 = now_ms();
+        R.gold = (int64_t)nw_align_ref(q.data(), (int32_t)m, r.data(), (int32_t)n);
+        R.cpu_ms = now_ms() - t0;
+        printf("[%s] CPU reference score %" PRId64 " (%.0f ms)\n", name, R.gold, R.cpu_ms);
+    }
     fflush(stdout);
 
     const int64_t qw = (m + WV_PER_WORD - 1) / WV_PER_WORD, rw = (n + WV_PER_WORD - 1) / WV_PER_WORD;
@@ -315,6 +371,50 @@ static PhaseResult run_phase(xrt::device &dev, xrt::kernel &k, const char *name,
            name, R.score, R.score_ok ? "== CPU" : "!= CPU  *** MISMATCH ***",
            R.tmin, R.tmed, reps, (double)m * n / (R.tmin * 1e6));
     fflush(stdout);
+
+    if (g_power_secs > 0 && R.name == "perf" && !g_hung) {
+        std::atomic<bool> stop(false); std::atomic<int> cur(0);   /* cur: 0 idle, 1 kernel running */
+        std::mutex mu; std::vector<double> st; std::vector<int> ph; std::vector<std::string> raw;
+        std::thread th([&]() {
+            while (!stop) {
+                std::string s;
+                try { s = dev.get_info<xrt::info::device::electrical>(); }
+                catch (const std::exception &e) { s = std::string("ERR ") + e.what(); }
+                for (auto &ch : s) if (ch == '\n' || ch == '\r') ch = ' ';
+                { std::lock_guard<std::mutex> l(mu); st.push_back(now_ms()); ph.push_back(cur); raw.push_back(s); }
+                std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            }
+        });
+        std::this_thread::sleep_for(std::chrono::seconds(3));          /* idle baseline */
+        const double tb0 = now_ms(); int launches = 0; cur = 1;
+        while (now_ms() - tb0 < 1000.0 * g_power_secs) {
+            run.start();
+            if (run.wait(std::chrono::milliseconds(g_timeout_ms)) != ERT_CMD_STATE_COMPLETED) { g_hung = true; break; }
+            ++launches;
+        }
+        const double tb1 = now_ms(); cur = 0;
+        std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        stop = true; th.join();
+        FILE *pf = fopen("power_samples.txt", "w");
+        double si = 0, sb = 0; int ni = 0, nb = 0;
+        for (size_t i = 0; i < st.size(); ++i) {
+            if (pf) fprintf(pf, "%.1f %d %s\n", st[i] - tb0, ph[i], raw[i].c_str());
+            double w;
+            if (!parse_watts(raw[i], w)) continue;
+            if (ph[i] == 0 && st[i] < tb0) { si += w; ++ni; }
+            else if (ph[i] == 1 && st[i] > tb0 + 1000.0 && st[i] < tb1) { sb += w; ++nb; R.pw_peak = std::max(R.pw_peak, w); }
+        }
+        if (pf) fclose(pf);
+        if (ni) R.pw_idle = si / ni;
+        if (nb) R.pw_busy = sb / nb;
+        R.pw_samples = nb;
+        R.pw_gcups = launches > 0 ? (double)launches * m * n / ((tb1 - tb0) * 1e6) : 0;
+        printf("[%s] POWER: %d launches in %.1f s -> %.1f GCUPS (loop, kernel-only); idle %.1f W (%d samples), kernel %.1f W avg, %.1f W peak (%d samples) -> %.2f GCUPS/W\n",
+               name, launches, (tb1 - tb0) / 1000.0, R.pw_gcups, R.pw_idle, ni, R.pw_busy, R.pw_peak, nb,
+               R.pw_busy > 0 ? R.pw_gcups / R.pw_busy : 0.0);
+        if (!raw.empty()) printf("[%s] POWER first raw sample: %.300s\n", name, raw.front().c_str());
+        fflush(stdout);
+    }
 
     if (g_dump && R.name == "check" && !g_devonly) {
         /* raw evidence for offline decoding: every port's whole dir buffer, plus the
@@ -438,6 +538,7 @@ int main(int argc, char **argv) {
     /* exact query lengths (0 = bands x NW_PE) and device-only direction buffers for the perf
      * phase only; added for the 200 kbp x 200 kbp run (docs/RESULTS_200K.md) */
     int64_t cm_exact = 0, pm_exact = 0; bool devonly_perf = false;
+    std::string qfa, rfa;
     for (int a = 1; a < argc; ++a) {
         std::string s = argv[a];
         auto nxt = [&]() { return (a + 1 < argc) ? std::string(argv[++a]) : std::string(); };
@@ -453,11 +554,24 @@ int main(int argc, char **argv) {
         else if (s == "--perf-m")     pm_exact = atoll(nxt().c_str());
         else if (s == "--check-m")    cm_exact = atoll(nxt().c_str());
         else if (s == "--devonly-perf") devonly_perf = true;
+        else if (s == "--expect-score") { g_expect = atoll(nxt().c_str()); g_have_expect = true; }
+        else if (s == "--q-fasta")    qfa = nxt();
+        else if (s == "--r-fasta")    rfa = nxt();
+        else if (s == "--power-secs") g_power_secs = atoi(nxt().c_str());
         else if (s == "--reps")       reps = atoi(nxt().c_str());
         else if (s == "--seed")       seed = (unsigned)atoi(nxt().c_str());
         else if (s == "--no-tb")      tb = false;
         else { fprintf(stderr, "usage: %s [design.xclbin] [--check-n N] [--perf-bands B] "
-                               "[--perf-n N] [--reps R] [--seed S] [--no-tb] [--check-bands B] [--timeout-ms T]\n", argv[0]); return 2; }
+                               "[--perf-n N] [--reps R] [--seed S] [--no-tb] [--check-bands B] [--timeout-ms T] "
+                               "[--check-m M] [--perf-m M] [--devonly-perf] [--expect-score S] "
+                               "[--q-fasta F --r-fasta F] [--power-secs N]\n", argv[0]); return 2; }
+    }
+    if (!qfa.empty() || !rfa.empty()) {
+        if (qfa.empty() || rfa.empty() || !load_fasta(qfa.c_str(), g_qfa) || !load_fasta(rfa.c_str(), g_rfa)) {
+            fprintf(stderr, "need both --q-fasta and --r-fasta, readable, A/C/G/T only\n"); return 2;
+        }
+        pm_exact = (int64_t)g_qfa.size(); pn = (int64_t)g_rfa.size();
+        printf("fasta inputs: query %s (%zu bases), reference %s (%zu bases)\n", qfa.c_str(), g_qfa.size(), rfa.c_str(), g_rfa.size());
     }
 #ifdef WV_NMAX
     if (pn > WV_NMAX || cn > WV_NMAX) { fprintf(stderr, "n exceeds on-chip WV_NMAX=%d\n", WV_NMAX); return 2; }
@@ -499,6 +613,10 @@ int main(int argc, char **argv) {
                        R.name.c_str(), R.m, R.name.c_str(), R.n, R.name.c_str(), (int)R.score_ok,
                        R.name.c_str(), (int)R.path_ok, R.name.c_str(), R.tmin, R.name.c_str(), R.tmed,
                        R.name.c_str(), cells / (R.tmin * 1e6), R.name.c_str(), cells / (R.tmed * 1e6));
+        if (f && R.pw_samples > 0)
+            fprintf(f, "%s_power_idle_w %.2f\n%s_power_busy_w %.2f\n%s_power_peak_w %.2f\n%s_power_loop_gcups %.2f\n%s_power_gcups_per_w %.3f\n",
+                    R.name.c_str(), R.pw_idle, R.name.c_str(), R.pw_busy, R.name.c_str(), R.pw_peak,
+                    R.name.c_str(), R.pw_gcups, R.name.c_str(), R.pw_busy > 0 ? R.pw_gcups / R.pw_busy : 0.0);
 #ifdef WV_ONCARD_TB
         const double e2e = R.tbrun_ms > 0 ? R.tbrun_ms + R.rb_ms : R.tmin;   /* measured kernel+walk + ops readback */
 #else

@@ -1,0 +1,14 @@
+=== nw_gate_host  NW_PE=3968  31 tiles x 128  iface=2  BASE-3 dirs  xclbin=design.xclbin ===
+device: xilinx_u50_gen3x16_xdma_base_5
+[check] m=7936 n=20000 bands=2 cells=1.587e+08  dir=1.0 MiB/port x 31
+[check] CPU reference score -9960 (589 ms)
+[check] on-card traceback descriptor: mem@0x0 dir0 at +4608 words
+[check] kernel score -9960 == CPU   time min 0.409 ms  median 0.409 ms over 1  -> 388.3 GCUPS (min)
+[check] ON-CARD traceback: status 0, 20002 ops, 124 fills, card path score -9960, kernel+walk 1.702 ms (walk ~1.294 ms), ops readback 0.404 ms -> path OK (end-to-end, == optimum)
+[check] card ops vs host walker: IDENTICAL (host 20002 ops)
+[perf] m=182528 n=181019 bands=46 cells=3.304e+10  dir=204.0 MiB/port x 31
+[perf] reference score 81778 (given by --expect-score, computed independently)
+[perf] on-card traceback descriptor: mem@0x0 dir0 at +45568 words
+[perf] kernel score 81778 == CPU   time min 41.130 ms  median 41.172 ms over 10  -> 803.3 GCUPS (min)
+[perf] ON-CARD traceback: status 0, 198650 ops, 1426 fills, card path score 81778, kernel+walk 54.981 ms (walk ~13.851 ms), ops readback 5.238 ms -> path OK (end-to-end, == optimum)
+RESULT: PASS  pe=3968  perf 3.304e+10 cells  kernel=41.130 ms  803.3 GCUPS  traceback=13.9 ms  END-TO-END 548.7 GCUPS  check=score/path perf=score/path

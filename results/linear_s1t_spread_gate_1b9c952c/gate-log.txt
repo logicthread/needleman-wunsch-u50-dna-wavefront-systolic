@@ -1,0 +1,13 @@
+2026-11-30T22:47:02Z  accepted         size=25285150
+2026-11-30T22:47:02Z  reserve          need=1610612736 ok=True
+2026-11-30T22:47:02Z  dequeued         waited=0.3
+2026-11-30T22:47:02Z  unpack.start     bwrap=built mem_cap=1073741824 timeout=120
+2026-11-30T22:47:03Z  unpack.end       exit_code=0 limits_hit=- peak_rss=16203776 signal=None status=ok teardown=clean wall=1.023
+2026-11-30T22:47:03Z  check.start      bwrap=built mem_cap=2147483648 timeout=120
+2026-11-30T22:47:05Z  check.end        exit_code=0 limits_hit=- peak_rss=77070336 signal=None status=ok teardown=clean wall=1.532
+2026-11-30T22:47:05Z  lock.wait        
+2026-11-30T22:47:05Z  lock.acquired    waited=0.0
+2026-11-30T22:47:05Z  run.start        xclbinuuid_before=4cbfea2901ffbd7be557b154d36f6617
+2026-11-30T22:47:05Z  run.start        bwrap=built mem_cap=8589934592 timeout=300
+2026-11-30T22:47:11Z  run.end          exit_code=0 limits_hit=- peak_rss=6722306048 signal=None status=ok teardown=clean wall=6.637
+2026-11-30T22:47:11Z  health           ok=True reason=-
