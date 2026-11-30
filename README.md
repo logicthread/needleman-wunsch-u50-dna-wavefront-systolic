@@ -1,42 +1,46 @@
-# nw-fpga-u50 — systolic Needleman–Wunsch aligner with on-card traceback, Alveo U50
+# Systolic Needleman–Wunsch aligner on the Alveo U50, with on-card traceback
 
-A 3968-PE systolic array for **global** DNA alignment (Needleman–Wunsch; linear gap
-+2 / −1 / −2) on an Alveo U50, with the **traceback also done on the card**. It was found
-through an agent-driven search of the design space (tile size, tile count, floorplan,
-band scheduling, packing) that a human steered.
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Hardware](https://img.shields.io/badge/hardware-Alveo%20U50-orange)
+![Tools](https://img.shields.io/badge/tools-Vitis%20HLS%202025.1%20%C2%B7%20XRT-lightgrey)
+![Status](https://img.shields.io/badge/status-research%20prototype%2C%20measured%20on%20silicon-green)
 
-> **Status: working research prototype, partly measured.** One hardware measurement of the
-> headline build exists (3 timed repetitions in one run). Power, repeated-run spread
-> and optimized CPU/GPU baselines are **not done
-> yet** — see [Status](#status-honestly).
+A **3,968-PE systolic array** that aligns two genome-sized DNA sequences end to end on an FPGA:
+it computes the optimal **global** (Needleman–Wunsch) score **and** the full alignment, and the
+traceback runs on the card too, so only a 2-bit-per-step edit script goes back to the host.
 
-## Headline number
+* **803.4 GCUPS** kernel-only on 182,528 × 181,019 and **795.3 GCUPS** on an exact **200,000 × 200,000**
+  alignment (4.0 × 10¹⁰ cells in 50 ms), both measured on a real U50 (labels below).
+* Every score and path was checked against a CPU reference; the 200 kbp score was also checked on a laptop with
+  a second implementation and Biopython.
+* Everything a number comes from is in this repository: raw card output, the hardware ledger, the derivations
+  and the verification harness.
+
+## Results
 
 | Metric | Value | Label | Evidence |
 |---|---|---|---|
-| Throughput, build **S1t** (on-card traceback) | **803.4 GCUPS** | **kernel-only, measured on the card**, best of 3 reps (median 803.0) | `results/linear_s1t_gate_35a63b96/metrics.txt` (`perf_gcups_min 803.39`) |
-| Array / clock | 3968 PE (31 tiles × 128) @ ≈205 MHz | routed clock after v++ auto-scaling (target 300 MHz) | ledger row `35a63b96`; `docs/WORKLOG.md` |
-| Workload | 182,528 × 181,019 (query padded to 46 bands of 3968; reference 181,019) | cells counted = 33.04 G | `results/.../results.csv` |
-| End-to-end, same run | 566.9 GCUPS (58.3 ms = kernel 41.1 + on-card walk 13.8 + ops readback 3.4) | **end-to-end as defined by the host program**; exact scope of "end-to-end" is being re-checked (Step 5) | `results/.../stdout.txt` |
-| Theoretical peak at that clock | 3968 × 205 MHz ≈ 813 GCUPS | theoretical (arithmetic) | |
-| Best kernel-only of any build, **host** traceback | 878.6 GCUPS @ 246.5 MHz (build S1) | kernel-only, measured | `results/ledgers/linear.csv`, gate `09bbbe4e` |
+| Throughput, 182,528 × 181,019 | **803.4 GCUPS** (41.127 ms, best of 3, median 803.0) | **kernel-only, measured** | `results/linear_s1t_gate_35a63b96/` |
+| Throughput, **200,000 × 200,000** (exact, partial last band) | **795.3 GCUPS** (50.297 ms, best of 3) | **kernel-only, measured** | `results/linear_s1t_200k_gate_16c8ead6/`, [`docs/RESULTS_200K.md`](docs/RESULTS_200K.md) |
+| Whole call incl. on-card traceback and readback | 566.9 GCUPS (58.3 ms) and 562.2 GCUPS (71.2 ms) | **end-to-end as defined by the host program**; excludes host packing and upload | same folders |
+| Array and clock | 3,968 PE (31 tiles × 128) at 205.3 MHz | routed clock after `v++` auto-scaling (target 300 MHz) | `docs/ITERATIONS.md` row 45 |
+| Share of peak | 98.6 % (803.4 of 814.6) | peak = PE × clock, arithmetic | `docs/ARCHITECTURE.md` §5.1 |
+| Correctness | score equals the CPU reference and the path re-scores to the optimum, 4 of 4 card runs | measured | `results/` |
 
-**Note on figures.** An earlier internal summary quoted "870 GCUPS at ~230 MHz"; no log, ledger or note supports that figure, so it is not used here. The nearest measured values are 878.6 GCUPS @ 246.5 MHz (build S1, traceback on the host) and the S1t figures above (on-card traceback). The algorithm is **Needleman–Wunsch (global)**, not Smith–Waterman (local); the code and notes say so throughout.
+Algorithm: Needleman–Wunsch (global), match +2, mismatch −1, gap −2, linear gap. Not Smith–Waterman.
+GCUPS = 10⁹ DP cell updates per second.
 
-## What it is
+## How it works
 
-* **Problem:** score and trace back a global alignment of two ~181 kbp genomes
-  (match +2, mismatch −1, gap −2, linear gap) — 3.3·10¹⁰ DP cells.
-* **PEs store score *differences*, not scores.** Adjacent DP cells differ by a small
-  bounded amount (deltas live in [−2, 4], `linear/src/nw_wave.h:76`), so each PE keeps
-  3-bit deltas instead of wide absolute scores. Full derivation, proof of the value range and the dataflow: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
-* **Bands.** The query is cut into bands of 3968 rows (one row per PE); the reference
-  streams through the array once per band. Band boundaries wrap on-chip through a BRAM
-  FIFO so the array never drains (`linear/src/kernel_tile_1b_s1t.cpp` header, "S1c").
-* **Traceback directions** are written to HBM as base-3 packed symbols while scoring, and
-  an on-card walker (`linear/src/wv_tb_walk.h`) reads them back through the HBM switch and
-  returns only the edit script. Results in the S1t run: 198,650 ops, 1,426 direction
-  fills, path score == CPU optimum.
+1. **PEs keep score differences, not scores.** For these scores every difference between neighbouring DP cells is
+   one of {−2, +1, +4}, so a PE holds 3 bits and its whole update is one 7-input lookup table
+   (`linear/src/nw_wave_lut.h`). The proof and the 18 reachable cases are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) §3.
+2. **Wavefront.** PE *i* works on reference column *t − i* at cycle *t*, so only neighbours exchange data and no wire
+   grows with the PE count. All 3,968 cells of an anti-diagonal update every cycle.
+3. **Bands without draining.** The query is cut into bands of 3,968 rows. The bottom row of each band wraps back through
+   an on-chip FIFO, so the next band starts right behind the previous one and the array never empties.
+4. **Traceback on the card.** Directions are packed five per byte (base-3, 1.6 bits per cell) into HBM, one channel per tile.
+   A walker on the same chip follows the optimal path back through that memory and returns only the edit script.
 
 ```mermaid
 flowchart LR
@@ -52,85 +56,95 @@ flowchart LR
   WALK -->|"edit script (2 bit/step)"| H
 ```
 
-## The agent search
+## Roofline analysis
 
-Knobs: PE count (512 … 4800), PEs per tile (128/160), tile count and SLR split, HLS
-`hls::task` ring vs one dataflow region per band, seam position (16 or 10 tiles), floorplan
-constraints, direction packing (2-bit vs base-3), and Vivado placement directives.
-Objective: *scoring GCUPS, kernel-only, with traceback present in every build*, reported next
-to end-to-end, with numbers labelled measured / projected.
+![Roofline of build S1t](docs/img/roofline.svg)
 
-Scale, counted from the archive ([`docs/ITERATIONS.md`](docs/ITERATIONS.md)): **47 link jobs**
-(5 on the earlier bit-parallel kernel, 40 on the wavefront kernel, 2 recovery jobs) over
-2026-10-06 → 10-30, ≈ 91 h of cluster wall-clock; 15 of the 40 wavefront links produced an
-xclbin directly, 12 died before place-and-route, 9 in it, 4 were cancelled; 83 numbered
-note sections and a 34-row hardware ledger.
+Operation = one DP cell update. Intensity = cell updates per byte moved to or from HBM; the only large HBM traffic is the
+direction write (1.6055 bits per cell, so 4.98 cells per byte).
 
-How it was run: **guided by hand, one result → one diagnosis → one next change, with two small
-grids** (a clock-ask probe and an S1c seam × fan-out 2×2); there is no automatic search
-harness in the archive. The user set direction, rules and several design ideas (5-in-8
-direction packing, single control bundle, decoupling tile from channel, on-card traceback);
-the agent ran the debugging between jobs and launched three relink variants unprompted. The
-user's own call on seam position (10 tiles in SLR0) measured *worse* (705.5 vs 822.8 GCUPS).
-Details, quotes and the full per-build table are in `docs/ITERATIONS.md`.
+| Ceiling or point | Value | Label |
+|---|---|---|
+| Compute roof, 3,968 PE × 205.3 MHz | 814.6 GCUPS | peak (arithmetic) |
+| Same array at the 300 MHz target | 1,190.4 GCUPS | not reached |
+| HBM stack, 32 pseudo-channels × 9.875 GB/s | 316 GB/s | datasheet figure, not measured here |
+| Ridge point | 2.58 cells/byte | derived |
+| Kernel intensity | 4.98 cells/byte | derived from the stored layout |
+| Measured | 803.4 and 795.3 GCUPS = 98.6 % and 97.6 % of the compute roof | measured |
+| HBM traffic at the measured point | about 161 GB/s, 51 % of the stack | derived |
 
-## Status, honestly
+What it says:
 
-**Verified**
-* Score and full optimal path **PASS on silicon** for the headline build on two
-  workloads: 7,936 × 20,000 and 182,528 × 181,019 (kernel score 81,778 == CPU reference;
-  card-produced edit script identical to the host walker on the small case)
-  — `results/linear_s1t_gate_35a63b96/`.
-* The on-card walker matches the host walker and the DP optimum on 13 local cases
-  (`make test`, runs on a laptop).
-* **200,000 × 200,000 on the card** ([`docs/RESULTS_200K.md`](docs/RESULTS_200K.md)): same S1t xclbin, exact square (4.0 × 10¹⁰ cells, partial last band): score 89,875 = in-job CPU = laptop C golden = Biopython; on-card path re-scores to the optimum; **795.3 GCUPS kernel-only, 562.2 end-to-end** (measured, one run, 3 repetitions).
-* **Independent software cross-check** ([`docs/VERIFICATION.md`](docs/VERIFICATION.md), `make verify`): the PE-array model,
-  both walkers and the **real kernel source** (compiled on a laptop against stand-in `hls_stream`/`hls_task` headers) agree with
-  a pure-Python DP, Biopython and the edit-distance identity on ≈ 7,700 generated cases at each of 128 / 512 / 3,968 PE
-  (1.5 G cells, 0 failures), including every pair of strings of length ≤ 3; 14 of 14 planted bugs are caught. Replaying the
-  host's seeds on a laptop reproduces both silicon runs' scores (−9,960; 81,778) and the walker's 20,002 steps / 124 fills.
-  Not covered: RTL/timing, `hw_emu`, op-for-op equality with silicon (ops were not saved), parasail (not built).
+* **The design is compute- and clock-bound, not memory-bound.** It sits 1.9× to the right of the ridge, and the stack has
+  1.94× bandwidth headroom at the routed clock. Even at the 300 MHz target the array would need 238 GB/s (75 %).
+  More throughput has to come from the clock, which routed at 205.3 MHz against 300 MHz asked, not from memory.
+* **Base-3 packing is a capacity lever, not a throughput lever.** With 2-bit directions the traffic would still fit under
+  the roof (64 % of the stack at peak), but the 200,000 × 200,000 problem would need 311 MiB per tile in a 256 MiB HBM channel.
+  Base-3 needs 249.8 MiB, which is why that size fits at all.
+* **End-to-end sits below the roof because the walker is a serial latency path**, not a bandwidth one. In the 200 kbp run the
+  walk (15.2 ms) and readback (5.7 ms) are 29 % of the 71.2 ms whole call. The cost model (about 5 cycles per step and 1,099 per
+  cache fill) is in `docs/ARCHITECTURE.md` §7.
 
-**Measured, not yet at the standard needed for a claim**
-* Throughput comes from **one gate run, 3 timed repetitions**, no run-to-run spread.
-* No power measurement. No GCUPS/W.
-* The "CPU reference" in the ledger (116.9 s) is a plain scalar check, **not** a tuned
-  multithreaded baseline. No GPU/FPGA comparison is made here yet.
+The figure is generated by `docs/img/make_roofline.py` (standard library only).
 
-**Known limitations**
-* Global alignment only; the difference-recurrence trick is specific to the scoring set
-  (`docs/ARCHITECTURE.md`).
-* The clock is the limit, not the PE count: S1t routed at WNS −1.536 ns for a 3.33 ns
-  target and was auto-scaled to ≈205 MHz; the faster 246.5 MHz build (S1) pays 10 % band
-  overhead and uses host traceback.
-* The S1t bitstream came from a recovered implementation run (`v++ --reuse_impl`) after the
-  scheduler's time limit hit during `write_bitstream` (`NOTES N81/N82`).
-* The hardware flow (`make hw`) has not been re-run from this repository; see
-  [`docs/ENVIRONMENT.md`](docs/ENVIRONMENT.md) "Known gaps".
+## Verification
 
-## Build and run
+* **On silicon:** the S1t build passed score and full-path checks on four card runs (7,936 × 20,000; 182,528 × 181,019;
+  7,000 × 20,000 with a partial last band; 200,000 × 200,000). On the two small runs the card's edit script equals the host
+  walker's step for step.
+* **On a laptop, no FPGA tools** ([`docs/VERIFICATION.md`](docs/VERIFICATION.md), `make verify`): the PE-array model, both walkers and the
+  real kernel source (compiled against stand-in `hls_stream`/`hls_task` headers) agree with a pure-Python DP, Biopython and the
+  edit-distance identity on about 7,700 generated cases at each of 128, 512 and 3,968 PE, including every pair of strings of length ≤ 3.
+  14 of 14 planted bugs are caught. Replaying the host's random seeds reproduces the card's scores.
+* **Not covered:** RTL timing and `hw_emu` (no Vitis on the verification machine), and op-for-op equality with the card on the large runs.
+
+## Try it
 
 ```bash
-# Anywhere (no FPGA tools): local checks
+# No FPGA tools needed (checked on macOS):
 git clone https://github.com/Xilinx/HLS_arbitrary_Precision_Types third_party/HLS_arbitrary_Precision_Types
 export AP_INT_INC=$PWD/third_party/HLS_arbitrary_Precision_Types/include
-make test
+make test                       # on-card walker vs host walker vs DP optimum, 13 cases, seconds
+QUICK=1 PY=python3 make verify  # reduced cross-check, about 2 min (full run about 21 min; PY needs biopython)
 
-# With Vitis 2025.1 + XRT (+ a U50 for run/bench)
+# With Vitis 2025.1, XRT and a U50:
 source scripts/env.sh
-make sw_emu PE=512 ; make hw_emu PE=512      # emulation targets, untested
-make hw                                        # 3968 PE, hours; read AUTO-FREQ-SCALING in the log
+make hw                                        # 3,968 PE, hours; read AUTO-FREQ-SCALING in the log
 make run   XCLBIN=build/hw/nw_tile_u50.xclbin  # 2-band check on the card
-make bench XCLBIN=build/hw/nw_tile_u50.xclbin  # 181 kbp, 3 reps
+make bench XCLBIN=build/hw/nw_tile_u50.xclbin  # 181 kbp, 3 repetitions
 ```
 
-## Layout
+`make hw` has not been re-run from this repository (see [`docs/ENVIRONMENT.md`](docs/ENVIRONMENT.md), "Known gaps"); the shipped
+bitstream was recovered with `v++ --reuse_impl` after a scheduler time limit.
 
-```
-linear/    headline design (S1t): src/ kernel + walker, host/, test/, cfg/ (HLS + link), tools/
-results/   raw run outputs and the hardware ledgers the numbers above come from
-docs/      ARCHITECTURE.md, ITERATIONS.md, VERIFICATION.md, ENVIRONMENT.md, WORKLOG.md (what was done, found, still open)
-linear/verify/  laptop verification harness (`make verify`); results in results/verification/
-```
+## Repository map
 
-License: [MIT](LICENSE).
+| Path | What is in it |
+|---|---|
+| `linear/src/` | kernel (`kernel_tile_1b_s1t.cpp`), on-card walker (`wv_tb_walk.h`), PE lookup table, CPU golden model |
+| `linear/host/` | XRT host program and host-side traceback decoder |
+| `linear/verify/` | laptop verification harness: case generator, independent judge, mutation tests, silicon replay |
+| `results/` | raw card output (`linear_s1t_gate_*`), the 34-row hardware ledger, verification reports |
+| `docs/ARCHITECTURE.md` | derivations (delta recurrence, value range), dataflow, memory layout, cycle model, physical limits |
+| `docs/VERIFICATION.md` | what was checked, how, and what was not |
+| `docs/RESULTS_200K.md` | the 200,000 × 200,000 run |
+| `docs/ITERATIONS.md` | all 47 build attempts, what failed and why |
+| `docs/ENVIRONMENT.md`, `docs/WORKLOG.md` | toolchain, known gaps, running log of findings and open items |
+
+## How it was built
+
+The design was reached by iterating on place-and-route results: 47 link attempts over about 91 hours of cluster time
+(tile size, tile count, floorplan, band scheduling, direction packing). The search was guided by hand, one result, one diagnosis,
+one next change, with AI coding agents running the debugging between jobs; there is no automatic search harness.
+Who decided what, and the dead ends (a first design with a 108 MHz clock, a lopsided die split that measured worse), are in `docs/ITERATIONS.md`.
+
+## Limits and open items
+
+* Global alignment only; the three-value property of the differences is specific to the +2 / −1 / −2 scoring set.
+* One job per size and 3 timed repetitions each: no run-to-run spread yet. No power measurement, so no GCUPS per watt.
+* No tuned CPU, GPU or other-FPGA baseline: the 116.9 s CPU time in the ledger is a scalar single-thread correctness check, and
+  no speedup is claimed. Inputs are random sequences, not real genomes.
+* The routed clock (205.3 MHz) is well below the 300 MHz target; why S1t routes slower than the earlier 246.5 MHz build is not isolated.
+* Capacity: about 202 kbp for a square problem (one 256 MiB HBM channel per tile).
+
+License: [MIT](LICENSE). Author: [logicthread](https://github.com/logicthread).

@@ -168,3 +168,19 @@ No cycle-accurate simulation of the 3,968-PE kernel; no re-run on the card.
 ### Not done
 * One job only: no spread. Op-for-op equality with the host walker was checked on the small partial-band case, not on the 200 kbp run.
 * `--devonly-perf` skips the 0xFF pre-fill in the perf phase.
+
+## 2026-12-01 — Recruiter-facing README and roofline analysis
+
+### What was done
+1. README rewritten: one-screen summary, results table with labels (now including the 200,000 × 200,000 run), how it works, roofline analysis,
+   verification summary, quick start, repository map, honest limits.
+2. Roofline: `docs/img/make_roofline.py` (stdlib only) draws `docs/img/roofline.svg`. Compute roof 814.6 GCUPS (3,968 × 205.3 MHz), HBM 316 GB/s (datasheet),
+   kernel intensity 4.98 cells/byte (1.6055 bits per cell), ridge 2.58; measured points sit on the compute roof (98.6 % and 97.6 %); about 161 GB/s of HBM traffic (51 %, derived).
+3. Derived finding: 2-bit directions would need 311 MiB per tile at 200,000 × 200,000 (channel: 256 MiB); base-3 (249.8 MiB) is what makes that size fit.
+
+### Notes
+* The README no longer carries the note about the unsupported "870 GCUPS / 230 MHz / 913 peak" figure; it stays documented in the first worklog entries and is not used anywhere as a result.
+* Study notes (`LEARN.md`, `INTERVIEW.md`, `CHEATSHEET.md`) are kept out of version control on purpose (local exclude).
+
+### Not done
+* HBM bandwidth is the datasheet value; no bandwidth measurement on the card. No CI workflow (the laptop checks were only run on macOS).
