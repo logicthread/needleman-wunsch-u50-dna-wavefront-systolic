@@ -83,6 +83,7 @@ Details, quotes and the full per-build table are in `docs/ITERATIONS.md`.
   — `results/linear_s1t_gate_35a63b96/`.
 * The on-card walker matches the host walker and the DP optimum on 13 local cases
   (`make test`, runs on a laptop).
+* **200,000 × 200,000 on the card** ([`docs/RESULTS_200K.md`](docs/RESULTS_200K.md)): same S1t xclbin, exact square (4.0 × 10¹⁰ cells, partial last band): score 89,875 = in-job CPU = laptop C golden = Biopython; on-card path re-scores to the optimum; **795.3 GCUPS kernel-only, 562.2 end-to-end** (measured, one run, 3 repetitions).
 * **Independent software cross-check** ([`docs/VERIFICATION.md`](docs/VERIFICATION.md), `make verify`): the PE-array model,
   both walkers and the **real kernel source** (compiled on a laptop against stand-in `hls_stream`/`hls_task` headers) agree with
   a pure-Python DP, Biopython and the edit-distance identity on ≈ 7,700 generated cases at each of 128 / 512 / 3,968 PE

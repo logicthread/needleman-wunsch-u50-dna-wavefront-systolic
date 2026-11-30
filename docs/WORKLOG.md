@@ -152,3 +152,19 @@ No cycle-accurate simulation of the 3,968-PE kernel; no re-run on the card.
 * No Vitis here: `hw_emu`, `sw_emu`, RTL cosim at 3,968 PE not run.
 * Card op stream was not saved: op-for-op equality with silicon UNKNOWN (settle with an md5 of the ops buffer in the host).
 * The perf run's 198,650 steps / 1,426 fills are not replayed (needs a 33 GB direction matrix).
+
+## 2026-12-01 — 200,000 × 200,000 run on the card (`docs/RESULTS_200K.md`)
+
+### What was done
+1. Host: added `--check-m`, `--perf-m` (exact query length) and `--devonly-perf` (device-only direction buffers in the perf phase) to `linear/host/nw_gate_host.cpp`.
+2. Built the host on a cluster compute node, submitted the archived S1t xclbin (md5 `30c0725b…a8`) through the course gate: one job, 150.5 s of the 300 s cap.
+3. Computed the expected scores independently on the laptop from the same seeds (C golden and Biopython, `linear/verify/gold_200k.py`) before reading the card result.
+
+### Findings
+* 200,000 × 200,000: score 89,875 on the card = in-job CPU reference = laptop C golden = Biopython; card path re-scores to the optimum; 795.3 GCUPS kernel-only, 562.2 end-to-end.
+* First silicon run with a partial last band (check m = 7,000): card ops identical to the host walker.
+* Walker fills 1,563 = 51 × 31 − 18 tiles the path never enters: matches the geometry.
+
+### Not done
+* One job only: no spread. Op-for-op equality with the host walker was checked on the small partial-band case, not on the 200 kbp run.
+* `--devonly-perf` skips the 0xFF pre-fill in the perf phase.

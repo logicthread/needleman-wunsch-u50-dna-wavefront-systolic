@@ -435,6 +435,9 @@ int main(int argc, char **argv) {
 #endif
     int64_t cn = 20000, pn = 262144; int reps = 5; unsigned seed = 12345;
     bool tb = true;
+    /* exact query lengths (0 = bands x NW_PE) and device-only direction buffers for the perf
+     * phase only; added for the 200 kbp x 200 kbp run (docs/RESULTS_200K.md) */
+    int64_t cm_exact = 0, pm_exact = 0; bool devonly_perf = false;
     for (int a = 1; a < argc; ++a) {
         std::string s = argv[a];
         auto nxt = [&]() { return (a + 1 < argc) ? std::string(argv[++a]) : std::string(); };
@@ -447,6 +450,9 @@ int main(int argc, char **argv) {
         else if (s == "--tb-batch")   g_tb_batch = true;
         else if (s == "--perf-bands") pbands = atoll(nxt().c_str());
         else if (s == "--perf-n")     pn = atoll(nxt().c_str());
+        else if (s == "--perf-m")     pm_exact = atoll(nxt().c_str());
+        else if (s == "--check-m")    cm_exact = atoll(nxt().c_str());
+        else if (s == "--devonly-perf") devonly_perf = true;
         else if (s == "--reps")       reps = atoi(nxt().c_str());
         else if (s == "--seed")       seed = (unsigned)atoi(nxt().c_str());
         else if (s == "--no-tb")      tb = false;
@@ -471,8 +477,9 @@ int main(int argc, char **argv) {
         printf("device: %s\n", dev.get_info<xrt::info::device::name>().c_str());
         auto uuid = dev.load_xclbin(xclbin);
         xrt::kernel k(dev, uuid, "nw_tile_u50");
-        res.push_back(run_phase(dev, k, "check", cb * (int64_t)NW_PE, cn, 1, seed, true));
-        if (!g_hung) res.push_back(run_phase(dev, k, "perf", pbands * (int64_t)NW_PE, pn, reps, seed + 1, tb));
+        res.push_back(run_phase(dev, k, "check", cm_exact ? cm_exact : cb * (int64_t)NW_PE, cn, 1, seed, true));
+        if (devonly_perf) g_devonly = true;   /* 31 x 262 MB would not fit the 8 GiB address-space cap if mirrored */
+        if (!g_hung) res.push_back(run_phase(dev, k, "perf", pm_exact ? pm_exact : pbands * (int64_t)NW_PE, pn, reps, seed + 1, tb));
     } catch (const std::exception &e) {
         fprintf(stderr, "host error: %s\n", e.what());
         FILE *f = fopen("metrics.txt", "w");
