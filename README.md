@@ -150,13 +150,4 @@ The design was reached by iterating on place-and-route results: 47 link attempts
 scheduling, direction packing). The search was guided by hand, one result, one diagnosis, one next change; there is no automatic search harness. Who decided
 what, and the dead ends (a first design with a 108 MHz clock, a lopsided die split that measured worse), are in `docs/ITERATIONS.md`.
 
-## Limits and open items
-
-* Global alignment only; the three-value property of the differences is specific to the +2 / −1 / −2 scoring set.
-* Spread is over one card in one afternoon (6 jobs); not across days or cards. Power is whole-board input power from the card's sensors, not wall power.
-* The CPU baseline is score-only, on a shared node, over independent pairs; there is **no measured GPU baseline** (the cluster's GPUs are NVIDIA A16; none was run).
-* The routed clock (205.3 MHz) is well below the 300 MHz target; why S1t routes slower than the earlier 246.5 MHz build is not isolated.
-* Capacity: about 202 kbp for a square problem (one 256 MiB HBM channel per tile).
-* No CI: GitHub refused to start a workflow run because of a billing lock on the account.
-
 License: [MIT](LICENSE). Author: [logicthread](https://github.com/logicthread).
